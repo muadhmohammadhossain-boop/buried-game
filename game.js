@@ -277,7 +277,7 @@
     $("levelNumber").textContent = `LEVEL ${levelIndex + 1} / ${levels.length}`;
     $("levelName").textContent = level.name;
     $("levelProgress").style.width = `${Math.max(0, Math.min(1, levelProgress)) * 100}%`;
-    shell.style.setProperty("--explorer-depth", `${59 + depthPercent * 18}%`);
+    shell.style.setProperty("--explorer-depth", `${65 + depthPercent * 15}%`);
     shell.classList.toggle("deep", levelIndex >= 2);
     $("chamberStatus").textContent = depthPercent >= 1 ? "TOMB FOUND" : level.name;
   }
@@ -419,16 +419,16 @@
     const deep = sceneDepth;
     for (const star of stars) {
       const twinkle = .7 + Math.sin(time * .0007 + star.phase) * .3;
-      ctx.globalAlpha = star.alpha * twinkle * (1 - deep * .68);
+      ctx.globalAlpha = star.alpha * twinkle * (1 - deep * .94);
       ctx.fillStyle = star.size > 1 ? "#f1d29a" : "#c49b63";
       ctx.fillRect(Math.round(star.x), Math.round(star.y), star.size, star.size);
     }
     ctx.globalAlpha = 1;
 
-    const horizon = sceneHeight * (.79 - deep * .11);
+    const horizon = sceneHeight * (.78 - deep * .22);
     const dune = ctx.createLinearGradient(0, horizon - 45, 0, sceneHeight);
-    dune.addColorStop(0, `rgba(123, 87, 47, ${.08 + deep * .1})`);
-    dune.addColorStop(1, `rgba(111, 69, 34, ${.18 + deep * .24})`);
+    dune.addColorStop(0, `rgba(123, 87, 47, ${.08 + deep * .04})`);
+    dune.addColorStop(1, `rgba(111, 69, 34, ${.18 + deep * .14})`);
     ctx.fillStyle = dune;
     ctx.beginPath();
     ctx.moveTo(0, horizon);
@@ -440,15 +440,15 @@
     ctx.closePath();
     ctx.fill();
 
-    const strataOffset = (sceneDepth * depthGoal * .23) % 46;
-    for (let i = 0; i < 9; i++) {
-      const y = horizon + 16 + i * 46 - strataOffset;
+    const strataOffset = (sceneDepth * depthGoal * .24) % 88;
+    for (let i = -1; i < 10; i++) {
+      const y = horizon + 16 + i * 88 - strataOffset;
       if (y < horizon || y > sceneHeight) continue;
-      ctx.globalAlpha = .05 + deep * .06;
-      ctx.fillStyle = i % 2 ? "#c39a62" : "#7c6040";
-      ctx.fillRect(0, y, sceneWidth, 1);
+      ctx.globalAlpha = .04 + deep * .07;
+      ctx.fillStyle = (i + 1) % 2 ? "#c39a62" : "#7c6040";
+      ctx.fillRect(0, y, sceneWidth, 2);
       for (let x = ((i * 73) % 100); x < sceneWidth; x += 131) {
-        ctx.fillRect(x, y - 4, 12 + (i % 3) * 7, 2);
+        ctx.fillRect(x, y - 5, 12 + (Math.abs(i) % 3) * 7, 3);
       }
     }
     ctx.globalAlpha = 1;
@@ -467,74 +467,101 @@
       ctx.fillRect(sceneWidth * .746, horizon - 72, sceneWidth * .009, 87);
       ctx.globalAlpha = 1;
     } else {
-      const wallWidth = sceneWidth * (.035 + deep * .105);
+      const worldDepth = sceneDepth * depthGoal;
+      const wallWidth = sceneWidth * (.075 + deep * .12);
+      const wallTop = horizon - 110;
       const wallShade = ctx.createLinearGradient(0, 0, wallWidth, 0);
-      wallShade.addColorStop(0, "rgba(25, 17, 11, .8)");
-      wallShade.addColorStop(1, "rgba(117, 80, 43, .14)");
+      wallShade.addColorStop(0, "#17110df0");
+      wallShade.addColorStop(.72, "#302216d9");
+      wallShade.addColorStop(1, "#76533322");
       ctx.fillStyle = wallShade;
-      ctx.fillRect(0, horizon - 70, wallWidth, sceneHeight - horizon + 70);
+      ctx.fillRect(0, wallTop, wallWidth, sceneHeight - wallTop);
       ctx.save();
       ctx.translate(sceneWidth, 0);
       ctx.scale(-1, 1);
       ctx.fillStyle = wallShade;
-      ctx.fillRect(0, horizon - 70, wallWidth, sceneHeight - horizon + 70);
+      ctx.fillRect(0, wallTop, wallWidth, sceneHeight - wallTop);
       ctx.restore();
 
-      ctx.globalAlpha = Math.min(.38, deep * .45);
+      const stoneOffset = (worldDepth * .18) % 52;
+      ctx.globalAlpha = .38 + deep * .24;
+      ctx.lineWidth = 1;
+      for (let row = -1; row < Math.ceil(sceneHeight / 52) + 1; row++) {
+        const y = wallTop + row * 52 - stoneOffset;
+        if (y < wallTop || y > sceneHeight) continue;
+        const stagger = row % 2 ? wallWidth * .43 : wallWidth * .14;
+        for (const side of [0, sceneWidth - wallWidth]) {
+          ctx.strokeStyle = "#bb95604d";
+          ctx.strokeRect(side + 3, y, wallWidth - 6, 50);
+          ctx.beginPath();
+          ctx.moveTo(side + stagger, y);
+          ctx.lineTo(side + stagger, y + 50);
+          ctx.stroke();
+        }
+      }
+
+      const glyphY = sceneHeight * .4 + (currentLevel % 2) * 45;
+      ctx.globalAlpha = .35 + deep * .35;
       ctx.strokeStyle = "#d5ad72";
       ctx.lineWidth = 2;
-      const glyphY = sceneHeight * (.42 + (currentLevel % 2) * .06);
       for (const side of [wallWidth * .55, sceneWidth - wallWidth * .55]) {
-        ctx.strokeRect(side - 7, glyphY - 12, 14, 24);
+        ctx.strokeRect(side - 8, glyphY - 17, 16, 34);
         ctx.beginPath();
-        ctx.moveTo(side, glyphY - 8);
-        ctx.lineTo(side, glyphY + 8);
-        ctx.moveTo(side - 4, glyphY);
-        ctx.lineTo(side + 4, glyphY);
+        ctx.moveTo(side, glyphY - 12);
+        ctx.lineTo(side, glyphY + 12);
+        ctx.moveTo(side - 5, glyphY);
+        ctx.lineTo(side + 5, glyphY);
         ctx.stroke();
       }
 
+      const levelLandmarks = levels.slice(1).map((level, index) => ({
+        depth: level.depth,
+        index: index + 1
+      }));
+      for (const landmark of levelLandmarks) {
+        const archY = sceneHeight * .63 + (landmark.depth - worldDepth) * .2;
+        if (archY < -sceneHeight * .4 || archY > sceneHeight * 1.2) continue;
+        const archWidth = sceneWidth * .28;
+        const archHeight = sceneHeight * .28;
+        const archX = (sceneWidth - archWidth) / 2;
+        ctx.globalAlpha = .2 + deep * .5;
+        ctx.fillStyle = landmark.index >= 5 ? "#bd904b" : "#765735";
+        ctx.fillRect(archX, archY, archWidth, 9);
+        ctx.fillRect(archX, archY, 9, archHeight);
+        ctx.fillRect(archX + archWidth - 9, archY, 9, archHeight);
+        ctx.fillStyle = "#100c08";
+        ctx.beginPath();
+        ctx.moveTo(archX + 10, archY + archHeight);
+        ctx.lineTo(archX + 10, archY + 49);
+        ctx.quadraticCurveTo(sceneWidth / 2, archY - 8, archX + archWidth - 10, archY + 49);
+        ctx.lineTo(archX + archWidth - 10, archY + archHeight);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+
       if (currentLevel >= 2) {
-        const columnY = horizon - 20;
-        const columnHeight = sceneHeight - columnY;
-        const columnWidth = Math.max(12, sceneWidth * .018);
-        for (const side of [wallWidth + sceneWidth * .07, sceneWidth - wallWidth - sceneWidth * .07]) {
-          ctx.globalAlpha = .36 + deep * .34;
-          ctx.fillStyle = "#927044";
+        const columnWidth = Math.max(13, sceneWidth * .018);
+        for (const side of [wallWidth + sceneWidth * .075, sceneWidth - wallWidth - sceneWidth * .075]) {
+          const firstColumnDepth = Math.floor(worldDepth / 900) * 900 + 450;
+          const columnY = sceneHeight * .58 + (firstColumnDepth - worldDepth) * .2;
+          if (columnY < -sceneHeight * .4 || columnY > sceneHeight * 1.1) continue;
+          const columnHeight = sceneHeight * .46;
+          ctx.globalAlpha = .5 + deep * .3;
+          ctx.fillStyle = "#8c6b3f";
           ctx.fillRect(side - columnWidth / 2, columnY, columnWidth, columnHeight);
           ctx.fillStyle = "#c19a5e";
-          ctx.fillRect(side - columnWidth * .8, columnY, columnWidth * 1.6, 8);
-          ctx.fillRect(side - columnWidth * .8, sceneHeight - 22, columnWidth * 1.6, 10);
-          ctx.globalAlpha = .34;
+          ctx.fillRect(side - columnWidth, columnY, columnWidth * 2, 9);
+          ctx.fillRect(side - columnWidth, columnY + columnHeight - 9, columnWidth * 2, 10);
+          ctx.globalAlpha = .4;
           ctx.strokeStyle = "#e2c283";
-          for (let mark = columnY + 21; mark < sceneHeight - 24; mark += 25) {
+          for (let mark = columnY + 22; mark < columnY + columnHeight - 12; mark += 25) {
             ctx.beginPath();
             ctx.moveTo(side - columnWidth / 2, mark);
             ctx.lineTo(side + columnWidth / 2, mark + 4);
             ctx.stroke();
           }
         }
-        ctx.globalAlpha = 1;
-      }
-
-      if (currentLevel >= 4) {
-        const doorWidth = sceneWidth * .17;
-        const doorHeight = sceneHeight * .34;
-        const doorX = (sceneWidth - doorWidth) / 2;
-        const doorY = horizon - doorHeight + 3;
-        ctx.globalAlpha = .45 + deep * .4;
-        ctx.fillStyle = "#d2a34e";
-        ctx.fillRect(doorX - 8, doorY - 9, doorWidth + 16, 10);
-        ctx.fillRect(doorX, doorY, 8, doorHeight);
-        ctx.fillRect(doorX + doorWidth - 8, doorY, 8, doorHeight);
-        ctx.fillStyle = "#17110b";
-        ctx.beginPath();
-        ctx.moveTo(doorX + 8, horizon);
-        ctx.lineTo(doorX + 8, doorY + 36);
-        ctx.quadraticCurveTo(sceneWidth / 2, doorY - 15, doorX + doorWidth - 8, doorY + 36);
-        ctx.lineTo(doorX + doorWidth - 8, horizon);
-        ctx.closePath();
-        ctx.fill();
         ctx.globalAlpha = 1;
       }
     }
