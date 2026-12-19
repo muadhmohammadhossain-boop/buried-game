@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090e1b">
+  <title>Buried — A Descent into the Niche</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="game-shell">
+    <canvas id="scene" aria-hidden="true"></canvas>
+    <div class="scanlines" aria-hidden="true"></div>
+    <header class="hud">
+      <div class="hud-box distance-box"><span class="hud-label">DEPTH</span><strong id="depth">0 M</strong></div>
+      <div class="progress-box"><div id="progressDots" class="progress-dots"></div><span id="roundLabel">READY TO DESCEND</span></div>
+      <div class="hud-box score-box"><span class="hud-label">NICHE SCORE</span><strong id="score">0</strong></div>
+    </header>
+
+    <div class="level-readout" aria-live="polite">
+      <div class="level-copy"><span id="levelNumber">LEVEL 1</span><strong id="levelName">DUNE SURFACE</strong></div>
+      <div class="level-track"><i id="levelProgress"></i></div>
+    </div>
+    <div id="levelToast" class="level-toast" aria-live="polite">
+      <span>DESCENT CONTINUES</span>
+      <strong id="toastLevel">LEVEL 1</strong>
+      <b id="toastName">DUNE SURFACE</b>
+    </div>
+
+    <div class="depth-scale" aria-hidden="true">
+      <span>PHARAOH'S TOMB</span><i></i><span>THE DEEP</span><i></i><span>THE DUNES</span>
+    </div>
+
+    <div id="explorer" class="explorer mummy" aria-label="Mummy descending into the tomb">
+      <div class="mummy-head">
+        <div class="mummy-face"><i></i><i></i></div>
+        <span class="head-wrap"></span>
+      </div>
+      <div class="mummy-body"><i class="chest-wrap"></i><i class="body-wrap"></i></div>
+      <div class="arm arm-left"><i></i></div><div class="arm arm-right"><i></i></div>
+      <div class="leg leg-left"><i></i></div><div class="leg leg-right"><i></i></div>
+      <span class="explorer-tag">YOU</span>
+    </div>
+
+    <button id="missionToggle" class="mission-toggle" type="button" aria-expanded="false">
+      <span class="mission-icon">✦</span> DAILY MISSIONS <b id="missionCount">0/3</b>
+    </button>
+    <aside id="dailyMissions" class="daily-missions hidden" aria-label="Daily missions">
+      <div class="mission-heading"><div><p class="eyebrow">FRESH EVERY DAY</p><h2>DAILY MISSIONS</h2></div><span id="missionDate"></span></div>
+      <ul id="missionList"></ul>
+      <p class="mission-footnote">Progress saves on this device · refreshes at midnight</p>
+    </aside>
+
+    <section id="intro" class="intro">
+      <p class="eyebrow">A GAME OF OBSCURE ANSWERS</p>
+      <h1>BUR<span>I</span>ED</h1>
+      <p class="intro-copy">You are a mummy waking beneath the dunes.<br>Rare answers lead you deeper toward the Pharaoh's tomb.</p>
+      <button id="startButton" class="primary-button">BEGIN DESCENT <span>↘</span></button>
+      <p class="hint">7 QUESTIONS &nbsp;·&nbsp; NO WRONG ANSWERS &nbsp;·&nbsp; ONLY RARER ONES</p>
+      <p class="hint scoring-note">Rarity is estimated from a built-in answer catalog and answer specificity.</p>
+    </section>
+
+    <section id="play" class="play-panel hidden">
+      <p id="questionMeta" class="eyebrow">QUESTION 01 &nbsp;·&nbsp; UNEARTH SOMETHING OBSCURE</p>
+      <h2 id="question">Name a video game you'd want for Christmas</h2>
+      <p class="question-hint">Rarer answers drift farther down</p>
+      <form id="answerForm" autocomplete="off">
+        <label class="sr-only" for="answer">Your answer</label>
+        <input id="answer" name="answer" maxlength="90" placeholder="Type one answer..." required>
+        <button id="submitButton" class="primary-button" type="submit">DESCEND <span>↘</span></button>
+      </form>
+      <button id="passButton" class="text-button" type="button">I'M STUCK — PASS</button>
+    </section>
+
+    <section id="result" class="result-panel hidden" aria-live="polite">
+      <p id="resultEyebrow" class="eyebrow">ANSWER LOGGED</p>
+      <h2 id="resultTitle">A RARE FIND</h2>
+      <p id="resultAnswer" class="result-answer"></p>
+      <p id="resultDetail" class="result-detail"></p>
+      <div id="otherAnswers" class="other-answers"></div>
+      <button id="nextButton" class="primary-button">NEXT QUESTION <span>→</span></button>
+    </section>
+
+    <section id="ending" class="ending hidden" aria-live="polite">
+      <p class="eyebrow">DESCENT COMPLETE</p>
+      <h2 id="endingTitle">THE TOMB IS OPEN</h2>
+      <p id="endingCopy"></p>
+      <div id="pharaoh" class="pharaoh" aria-hidden="true"><div class="crown"></div><div class="face"><i></i><i></i></div><div class="beard"></div></div>
+      <button id="restartButton" class="primary-button">DESCEND AGAIN <span>↻</span></button>
+    </section>
+
+    <div class="bottom-readout"><span>SEISMIC ARRAY <b>ONLINE</b></span><span>BURIAL CHAMBER <b id="chamberStatus">UNFOUND</b></span><span>EST. DEPTH <b>6,400 M</b></span></div>
+  </main>
+  <script src="game.js"></script>
+</body>
+</html>
