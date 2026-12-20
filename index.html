@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#090e1b">
-  <title>Buried — A Descent into the Niche</title>
+  <title>Nichecrypt — A Descent into the Niche</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -15,7 +15,7 @@
     <header class="hud">
       <div class="hud-box distance-box"><span class="hud-label">DEPTH</span><strong id="depth">0 M</strong></div>
       <div class="progress-box"><div id="progressDots" class="progress-dots"></div><span id="roundLabel">READY TO DESCEND</span></div>
-      <div class="hud-box score-box"><span class="hud-label">NICHE SCORE</span><strong id="score">0</strong></div>
+      <div class="hud-box score-box"><span class="hud-label">BEST RARITY</span><strong id="score">0</strong></div>
     </header>
 
     <div class="level-readout" aria-live="polite">
@@ -23,9 +23,10 @@
       <div class="level-track"><i id="levelProgress"></i></div>
     </div>
     <div id="levelToast" class="level-toast" aria-live="polite">
-      <span>DESCENT CONTINUES</span>
-      <strong id="toastLevel">LEVEL 1</strong>
-      <b id="toastName">DUNE SURFACE</b>
+      <span id="toastRarity">RARITY FOUND</span>
+      <strong id="toastLevel">UNCOMMON</strong>
+      <b id="toastName">THE SAND STIRS</b>
+      <small id="toastDepth">+0 M · LEVEL 1</small>
     </div>
 
     <div class="depth-scale" aria-hidden="true">
@@ -53,24 +54,65 @@
     </aside>
 
     <section id="intro" class="intro">
-      <p class="eyebrow">A GAME OF OBSCURE ANSWERS</p>
-      <h1>BUR<span>I</span>ED</h1>
-      <p class="intro-copy">You are a mummy waking beneath the dunes.<br>Rare answers lead you deeper toward the Pharaoh's tomb.</p>
-      <button id="startButton" class="primary-button">BEGIN DESCENT <span>↘</span></button>
-      <p class="hint">7 QUESTIONS &nbsp;·&nbsp; NO WRONG ANSWERS &nbsp;·&nbsp; ONLY RARER ONES</p>
-      <p class="hint scoring-note">Rarity is estimated from a built-in answer catalog and answer specificity.</p>
+      <p class="eyebrow">THE SANDS HIDE MANY SECRETS</p>
+      <h1 class="brand-title">NICHE<span>CRYPT</span></h1>
+      <p class="intro-copy">Choose your descent. Your rarest single answer sets how deep the mummy goes.</p>
+
+      <div class="mode-grid" role="group" aria-label="Choose a game mode">
+        <button class="mode-card selected" type="button" data-mode="expedition" aria-pressed="true">
+          <span class="mode-icon">𓂀</span>
+          <strong>EXPEDITION</strong>
+          <small>7 questions · reach the Pharaoh</small>
+          <b>FULL DESCENT</b>
+        </button>
+        <button class="mode-card" type="button" data-mode="daily" aria-pressed="false">
+          <span class="mode-icon">☼</span>
+          <strong>DAILY DESCENT</strong>
+          <small>Today's fixed 5-question route</small>
+          <b>NEW ROUTE EVERY DAY</b>
+        </button>
+        <button class="mode-card" type="button" data-mode="quick" aria-pressed="false">
+          <span class="mode-icon">⌄</span>
+          <strong>QUICK BURIAL</strong>
+          <small>3 questions · quick challenge</small>
+          <b>SHORT RUN</b>
+        </button>
+      </div>
+
+      <div class="today-card">
+        <div class="today-mark">✦</div>
+        <div class="today-copy">
+          <span class="today-heading">TODAY'S MISSION <b id="missionDateToday"></b></span>
+          <strong id="featuredMission">Loading today's mission...</strong>
+          <small id="featuredMissionDetail">Fresh objectives rotate every day</small>
+        </div>
+        <button id="viewMissions" class="today-link" type="button">VIEW</button>
+      </div>
+      <button id="startButton" class="primary-button">BEGIN EXPEDITION <span>↘</span></button>
+      <p class="hint scoring-note">Only charted answers count · only a chart's rarest answer reaches the Pharaoh</p>
     </section>
 
     <section id="play" class="play-panel hidden">
       <p id="questionMeta" class="eyebrow">QUESTION 01 &nbsp;·&nbsp; UNEARTH SOMETHING OBSCURE</p>
       <h2 id="question">Name a video game you'd want for Christmas</h2>
-      <p class="question-hint">Rarer answers drift farther down</p>
+      <p class="question-hint">Your best single answer sets your depth</p>
+      <div class="question-timer" aria-label="Time remaining">
+        <div class="timer-label"><span>TIME TO ANSWER</span><strong><b id="timerValue">20</b> SEC</strong></div>
+        <div class="timer-track"><i id="timerFill"></i></div>
+      </div>
       <form id="answerForm" autocomplete="off">
         <label class="sr-only" for="answer">Your answer</label>
         <input id="answer" name="answer" maxlength="90" placeholder="Type one answer..." required>
         <button id="submitButton" class="primary-button" type="submit">DESCEND <span>↘</span></button>
       </form>
       <button id="passButton" class="text-button" type="button">I'M STUCK — PASS</button>
+      <div id="answerFeedback" class="answer-feedback hidden" role="status" aria-live="polite">
+        <span id="answerFeedbackText"></span>
+        <span id="answerSuggestionControls" class="answer-suggestion-controls hidden">
+          <button id="confirmSuggestion" type="button">Yes, use it</button>
+          <button id="rejectSuggestion" type="button">No, try again</button>
+        </span>
+      </div>
     </section>
 
     <section id="result" class="result-panel hidden" aria-live="polite">

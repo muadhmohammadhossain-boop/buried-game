@@ -90,9 +90,13 @@
     { id: "tomb", title: "Find the Pharaoh", detail: "Reach the tomb in a single run", target: 1, value: s => s.tombs, unit: "/1" }
   ];
 
-  const rareWords = new Set("ammit bunyip wolpertinger ahuizotl nuckelavee taweret wepwawet heqet shezmu jerboa addax dibatag lacerta fornax mensa tucana caelum ushabti faience shabti ptah sokar osiris mizzurna barkley sennaar pamir kremlin".split(" "));
-  const commonWords = new Set("the a an and game animal creature god board video answer thing place person nice cool good famous popular common".split(" "));
   const depthGoal = 6400;
+  const questionTimeLimit = 20_000;
+  const gameModes = {
+    expedition: { title: "EXPEDITION", questions: 7, depthGoal, button: "BEGIN EXPEDITION" },
+    daily: { title: "DAILY DESCENT", questions: 5, depthGoal: 4400, button: "START TODAY'S ROUTE" },
+    quick: { title: "QUICK BURIAL", questions: 3, depthGoal: 2600, button: "START QUICK RUN" }
+  };
   const levels = [
     { depth: 0, name: "DUNE SURFACE" },
     { depth: 1000, name: "SUNKEN STEPS" },
@@ -104,13 +108,22 @@
   const storageKey = "buried-daily-missions-v1";
 
   let roundIndex = 0;
+  let selectedMode = "expedition";
+  let activeMode = gameModes.expedition;
+  let activeRounds = rounds;
   let totalDepth = 0;
-  let totalScore = 0;
+  let bestNicheScore = 0;
+  let screenDrop = 0;
   let lastResult = null;
+  let pendingSuggestion = null;
   let sceneWidth = 0;
   let sceneHeight = 0;
   let sceneDepth = 0;
   let stars = [];
+  let dustParticles = [];
+  let lastFrameTime = 0;
+  let questionTimer = null;
+  let questionDeadline = 0;
   let missionState;
   let missionSet = [];
   let saveAvailable = true;
@@ -209,7 +222,14 @@
     });
 
     $("missionCount").textContent = `${complete}/${missionSet.length}`;
-    $("missionDate").textContent = new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" }).toUpperCase();
+    const formattedDate = new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" }).toUpperCase();
+    $("missionDate").textContent = formattedDate;
+    $("missionDateToday").textContent = formattedDate;
+    const featuredMission = missionSet[0];
+    if (featuredMission) {
+      $("featuredMission").textContent = featuredMission.title;
+      $("featuredMissionDetail").textContent = featuredMission.detail;
+    }
     const footnote = document.querySelector(".mission-footnote");
     footnote.textContent = saveAvailable
       ? "Progress saves on this device · refreshes at midnight"
@@ -224,23 +244,96 @@
   function scoreAnswer(raw, round) {
     const answer = normalize(raw);
     const match = round.answers.find(([candidate]) => normalize(candidate) === answer);
-    if (match) return { score: match[1], matched: true };
+    return match ? { score: match[1], matched: true } : null;
+  }
 
-    const words = answer.split(" ").filter(Boolean);
-    if (!words.length) return { score: 0, matched: false };
-    const letters = answer.replace(/\s/g, "");
-    const unusualLetters = (letters.match(/[jxqzvk]/g) || []).length;
-    const rareCount = words.filter(word => rareWords.has(word)).length;
-    const commonCount = words.filter(word => commonWords.has(word)).length;
-    const specificLength = Math.min(24, Math.max(0, letters.length - 4) * 0.75);
-    const specificity = Math.min(18, Math.max(0, words.length - 1) * 6);
-    const rarity = Math.min(14, unusualLetters * 3 + rareCount * 8);
-    const score = Math.round(Math.max(18, Math.min(84, 34 + specificLength + specificity + rarity - commonCount * 5)));
-    return { score, matched: false };
+  function editDistance(left, right) {
+    let previous = Array.from({ length: right.length + 1 }, (_, index) => index);
+    for (let i = 1; i <= left.length; i++) {
+      const current = [i];
+      for (let j = 1; j <= right.length; j++) {
+        current[j] = Math.min(
+          current[j - 1] + 1,
+          previous[j] + 1,
+          previous[j - 1] + (left[i - 1] === right[j - 1] ? 0 : 1)
+        );
+      }
+      previous = current;
+    }
+    return previous[right.length];
+  }
+
+  function suggestAnswer(raw, round) {
+    const answer = normalize(raw);
+    let closest = null;
+    let closestDistance = Infinity;
+    let ambiguous = false;
+    for (const [candidate, score] of round.answers) {
+      const normalizedCandidate = normalize(candidate);
+      if (normalizedCandidate === answer) continue;
+      const distance = editDistance(answer, normalizedCandidate);
+      if (distance < closestDistance) {
+        closest = { answer: candidate, score };
+        closestDistance = distance;
+        ambiguous = false;
+      } else if (distance === closestDistance) {
+        ambiguous = true;
+      }
+    }
+
+    if (!closest || ambiguous) return null;
+    const candidateLength = normalize(closest.answer).replace(/\s/g, "").length;
+    const maxDistance = candidateLength <= 3 ? 1 : 2;
+    return closestDistance <= maxDistance ? closest : null;
+  }
+
+  function depthForAnswer(score, round) {
+    const chartMaximum = Math.max(...round.answers.map(([, rarity]) => rarity));
+    if (score >= chartMaximum) return activeMode.depthGoal;
+    const rarityProgress = Math.max(0, (score - 20) / (chartMaximum - 20));
+    return Math.max(80, Math.round(activeMode.depthGoal * rarityProgress ** 3));
+  }
+
+  function rarityReaction(score) {
+    if (score >= 95) return { rank: "MYTHIC", message: "THE PHARAOH STIRS", className: "mythic" };
+    if (score >= 85) return { rank: "LEGENDARY", message: "THE TOMB TREMBLES", className: "legendary" };
+    if (score >= 70) return { rank: "EPIC", message: "AN ANCIENT SEAL BREAKS", className: "epic" };
+    if (score >= 50) return { rank: "RARE", message: "A HIDDEN PASSAGE OPENS", className: "rare" };
+    if (score >= 30) return { rank: "UNCOMMON", message: "THE SAND STIRS", className: "uncommon" };
+    return { rank: "COMMON", message: "ONLY A FEW GRAINS FALL", className: "common" };
   }
 
   function showView(name) {
     Object.entries(views).forEach(([key, element]) => element.classList.toggle("hidden", key !== name));
+  }
+
+  function clearAnswerFeedback() {
+    pendingSuggestion = null;
+    $("answerFeedbackText").textContent = "";
+    $("answerSuggestionControls").classList.add("hidden");
+    $("answerFeedback").classList.add("hidden");
+  }
+
+  function clearQuestionTimer() {
+    if (questionTimer !== null) window.clearInterval(questionTimer);
+    questionTimer = null;
+    questionDeadline = 0;
+  }
+
+  function updateQuestionTimer() {
+    const remaining = Math.max(0, questionDeadline - Date.now());
+    const seconds = Math.ceil(remaining / 1000);
+    $("timerValue").textContent = String(seconds);
+    $("timerFill").style.width = `${remaining / questionTimeLimit * 100}%`;
+    document.querySelector(".question-timer").classList.toggle("urgent", remaining <= 5_000);
+    if (remaining === 0) timeoutTurn();
+  }
+
+  function startQuestionTimer() {
+    clearQuestionTimer();
+    questionDeadline = Date.now() + questionTimeLimit;
+    updateQuestionTimer();
+    questionTimer = window.setInterval(updateQuestionTimer, 100);
   }
 
   function levelForDepth(depth) {
@@ -252,50 +345,90 @@
     return index;
   }
 
+  function chooseMode(mode) {
+    selectedMode = gameModes[mode] ? mode : "expedition";
+    const config = gameModes[selectedMode];
+    document.querySelectorAll(".mode-card").forEach(card => {
+      const selected = card.dataset.mode === selectedMode;
+      card.classList.toggle("selected", selected);
+      card.setAttribute("aria-pressed", String(selected));
+    });
+    $("startButton").innerHTML = `${config.button} <span>↘</span>`;
+  }
+
+  function roundsForMode(mode) {
+    if (mode === "expedition") return rounds;
+    if (mode === "quick") return rounds.slice(0, gameModes.quick.questions);
+
+    const random = seededRandom(hash(`${localDateKey()}:daily-route`));
+    const route = [...rounds];
+    for (let i = route.length - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1));
+      [route[i], route[j]] = [route[j], route[i]];
+    }
+    return route.slice(0, gameModes.daily.questions);
+  }
+
   function updateHud() {
     $("depth").textContent = `${totalDepth.toLocaleString()} M`;
-    $("score").textContent = totalScore.toLocaleString();
+    $("score").textContent = bestNicheScore.toLocaleString();
     const showingResult = !views.result.classList.contains("hidden") && roundIndex > 0;
     const activeIndex = showingResult ? roundIndex - 1 : roundIndex;
-    $("roundLabel").textContent = roundIndex >= rounds.length && !showingResult
+    $("roundLabel").textContent = roundIndex >= activeRounds.length && !showingResult
       ? "DESCENT COMPLETE"
-      : `${Math.min(showingResult ? roundIndex : roundIndex + 1, rounds.length)} OF ${rounds.length}`;
+      : `${Math.min(showingResult ? roundIndex : roundIndex + 1, activeRounds.length)} OF ${activeRounds.length}`;
     $("progressDots").replaceChildren();
-    for (let i = 0; i < rounds.length; i++) {
+    for (let i = 0; i < activeRounds.length; i++) {
       const dot = document.createElement("i");
       if (i < activeIndex || (showingResult && i === activeIndex)) dot.className = "done";
-      else if (!showingResult && i === activeIndex && roundIndex < rounds.length) dot.className = "current";
+      else if (!showingResult && i === activeIndex && roundIndex < activeRounds.length) dot.className = "current";
       $("progressDots").append(dot);
     }
-    const depthPercent = Math.min(1, totalDepth / depthGoal);
+    const depthPercent = Math.min(1, totalDepth / activeMode.depthGoal);
     const levelIndex = levelForDepth(totalDepth);
     const level = levels[levelIndex];
     const nextLevel = levels[levelIndex + 1];
     const levelProgress = nextLevel
       ? (totalDepth - level.depth) / (nextLevel.depth - level.depth)
-      : (totalDepth - level.depth) / (depthGoal - level.depth);
+      : (totalDepth - level.depth) / (activeMode.depthGoal - level.depth);
     $("levelNumber").textContent = `LEVEL ${levelIndex + 1} / ${levels.length}`;
     $("levelName").textContent = level.name;
     $("levelProgress").style.width = `${Math.max(0, Math.min(1, levelProgress)) * 100}%`;
-    shell.style.setProperty("--explorer-depth", `${65 + depthPercent * 15}%`);
+    document.querySelector(".bottom-readout span:last-child b").textContent = `${activeMode.depthGoal.toLocaleString()} M`;
+    const shellTop = shell.getBoundingClientRect().top;
+    const playBottom = views.play.classList.contains("hidden")
+      ? 0
+      : views.play.getBoundingClientRect().bottom - shellTop;
+    const explorerHeight = $("explorer").getBoundingClientRect().height;
+    const readoutTop = document.querySelector(".bottom-readout").getBoundingClientRect().top - shellTop;
+    const baseCenter = sceneHeight * .62;
+    const firstSafeCenter = Math.max(baseCenter, playBottom + explorerHeight / 2 + 12);
+    const lastSafeCenter = Math.max(firstSafeCenter, readoutTop - explorerHeight / 2 - 12);
+    const explorerCenter = firstSafeCenter + (lastSafeCenter - firstSafeCenter) * depthPercent;
+    screenDrop = explorerCenter - baseCenter;
+    shell.style.setProperty("--explorer-depth", `${explorerCenter}px`);
     shell.classList.toggle("deep", levelIndex >= 2);
     $("chamberStatus").textContent = depthPercent >= 1 ? "TOMB FOUND" : level.name;
   }
 
   function showQuestion() {
-    if (roundIndex >= rounds.length) {
+    if (roundIndex >= activeRounds.length) {
       finishRun();
       return;
     }
-    const question = rounds[roundIndex];
+    const question = activeRounds[roundIndex];
     $("questionMeta").textContent = `QUESTION ${String(roundIndex + 1).padStart(2, "0")}  ·  UNEARTH SOMETHING OBSCURE`;
     $("question").textContent = question.prompt;
     $("answer").value = "";
     $("answer").disabled = false;
+    $("answer").classList.remove("invalid");
+    clearAnswerFeedback();
     $("submitButton").disabled = false;
+    $("passButton").disabled = false;
     $("answer").focus({ preventScroll: true });
-    updateHud();
     showView("play");
+    updateHud();
+    startQuestionTimer();
   }
 
   function recordDailyAnswer(score) {
@@ -308,38 +441,81 @@
     renderMissions();
   }
 
+  function spawnDust(score) {
+    const count = 14 + Math.round(score * .18);
+    const centerY = sceneHeight * .62 + screenDrop;
+    for (let i = 0; i < count; i++) {
+      dustParticles.push({
+        x: sceneWidth / 2 + (Math.random() - .5) * 54,
+        y: centerY + (Math.random() - .5) * 42,
+        vx: (Math.random() - .5) * 2.8,
+        vy: -(.5 + Math.random() * 2.2),
+        life: .65 + Math.random() * .55,
+        size: 1 + Math.random() * 3,
+        color: score >= 85 ? "#ffd26e" : "#dfc28b"
+      });
+    }
+  }
+
   function submitAnswer(value, passed = false) {
-    if (roundIndex >= rounds.length) return;
+    if (roundIndex >= activeRounds.length) return;
     const raw = value.trim();
     if (!raw && !passed) {
       $("answer").focus();
       return;
     }
 
+    const result = passed ? { score: 0, matched: false } : scoreAnswer(raw, activeRounds[roundIndex]);
+    if (!result) {
+      const suggestion = suggestAnswer(raw, activeRounds[roundIndex]);
+      if (suggestion) {
+        pendingSuggestion = suggestion;
+        $("answer").classList.remove("invalid");
+        $("answerFeedbackText").textContent = `Did you mean “${suggestion.answer}”?`;
+        $("answerSuggestionControls").classList.remove("hidden");
+        $("answerFeedback").classList.remove("hidden");
+        updateHud();
+        $("confirmSuggestion").focus({ preventScroll: true });
+        return;
+      }
+      clearAnswerFeedback();
+      $("answer").classList.add("invalid");
+      $("answerFeedbackText").textContent = "Not on this chart. Try another answer before time runs out.";
+      $("answerFeedback").classList.remove("hidden");
+      $("answer").value = "";
+      $("answer").disabled = false;
+      $("submitButton").disabled = false;
+      $("passButton").disabled = false;
+      updateHud();
+      $("answer").focus();
+      return;
+    }
+
+    clearQuestionTimer();
+    $("answer").classList.remove("invalid");
+    clearAnswerFeedback();
     $("answer").disabled = true;
     $("submitButton").disabled = true;
     $("passButton").disabled = true;
     const previousLevel = levelForDepth(totalDepth);
-    const result = passed ? { score: 0, matched: false } : scoreAnswer(raw, rounds[roundIndex]);
     lastResult = { answer: passed ? "PASSED" : raw, ...result, passed };
-    const meters = passed ? 180 : 300 + result.score * 8;
-    totalDepth = Math.min(depthGoal, totalDepth + meters);
-    totalScore += result.score;
-    recordDailyAnswer(result.score);
+    const previousDepth = totalDepth;
+    bestNicheScore = Math.max(bestNicheScore, result.score);
+    if (!passed) totalDepth = Math.max(totalDepth, depthForAnswer(result.score, activeRounds[roundIndex]));
+    const meters = totalDepth - previousDepth;
+    if (!passed) recordDailyAnswer(result.score);
 
     $("resultAnswer").textContent = `“${lastResult.answer}”`;
+    const reaction = rarityReaction(result.score);
     $("resultDetail").textContent = passed
-      ? `PASS  ·  +${meters} M  ·  A FRESH QUESTION AWAITS`
-      : `RARITY ${result.score}/100  ·  +${meters.toLocaleString()} M`;
-    $("resultTitle").textContent = passed ? "THE SAND KEEPS IT" :
-      result.score >= 90 ? "A PHARAONIC FIND" :
-      result.score >= 75 ? "ULTRA-NICHE" :
-      result.score >= 55 ? "OFF THE BEATEN PATH" : "A WELL-KNOWN FIND";
-    $("resultEyebrow").textContent = result.matched ? "CATALOGUED RARITY" : passed ? "NO ANSWER ENTERED" : "SPECIFICITY ESTIMATE";
+      ? "PASS · NO DEPTH GAINED"
+      : `RARITY ${result.score}/100 · ${reaction.rank} · ${meters ? `+${meters.toLocaleString()} M` : "NO NEW DEPTH"}`;
+    $("resultTitle").textContent = passed ? "THE SAND KEEPS IT" : reaction.message;
+    $("resultEyebrow").textContent = passed ? "NO ANSWER ENTERED" : "CATALOGUED ANSWER RARITY";
 
     const exampleLabel = document.createElement("b");
     exampleLabel.textContent = "OTHER EXAMPLES";
-    const examples = rounds[roundIndex].examples.map((example, index) => {
+    const examples = activeRounds[roundIndex].examples.map((example, index) => {
       const span = document.createElement("span");
       span.textContent = `“${example}”`;
       if (index > 0) span.style.marginLeft = "8px";
@@ -350,46 +526,81 @@
     roundIndex++;
     const currentLevel = levelForDepth(totalDepth);
     updateHud();
+    if (!passed) spawnDust(result.score);
     shell.classList.add("descending");
-    if (currentLevel > previousLevel) {
-      $("toastLevel").textContent = `LEVEL ${currentLevel + 1}`;
-      $("toastName").textContent = levels[currentLevel].name;
-      $("levelToast").classList.remove("visible");
-      void $("levelToast").offsetWidth;
-      $("levelToast").classList.add("visible");
-    }
+    const toast = $("levelToast");
+    toast.className = `level-toast rarity-${passed ? "common" : reaction.className}`;
+    $("toastRarity").textContent = passed ? "NO ANSWER · SHORT DROP" : `RARITY ${result.score} / 100`;
+    $("toastLevel").textContent = passed ? "PASS" : reaction.rank;
+    $("toastName").textContent = passed ? "THE MUMMY SHUFFLES DOWN" : reaction.message;
+    $("toastDepth").textContent = meters === 0
+      ? "NO NEW DEPTH · YOUR BEST ANSWER HOLDS"
+      : currentLevel > previousLevel
+        ? `+${meters.toLocaleString()} M · LEVEL ${currentLevel + 1}: ${levels[currentLevel].name}`
+        : `+${meters.toLocaleString()} M DESCENT`;
+    void toast.offsetWidth;
+    toast.classList.add("visible");
     window.setTimeout(() => {
       shell.classList.remove("descending");
-      $("levelToast").classList.remove("visible");
+      toast.classList.remove("visible");
       $("passButton").disabled = false;
       showView("result");
-    }, currentLevel > previousLevel ? 1200 : 950);
+    }, 1400);
+  }
+
+  function timeoutTurn() {
+    if (roundIndex >= activeRounds.length || views.play.classList.contains("hidden")) {
+      clearQuestionTimer();
+      return;
+    }
+    clearQuestionTimer();
+    $("answer").disabled = true;
+    $("submitButton").disabled = true;
+    $("passButton").disabled = true;
+    $("resultAnswer").textContent = "NO ANSWER";
+    $("resultTitle").textContent = "STALLED";
+    $("resultEyebrow").textContent = "TIME EXPIRED";
+    $("resultDetail").textContent = "THE MUMMY DID NOT MOVE · NO SCORE OR DEPTH GAINED";
+    $("otherAnswers").replaceChildren();
+    roundIndex++;
+    showView("result");
+    updateHud();
   }
 
   function finishRun() {
-    const reached = totalDepth >= depthGoal;
-    missionState.stats.runs++;
-    if (reached) missionState.stats.tombs++;
+    clearQuestionTimer();
+    const reached = totalDepth >= activeMode.depthGoal;
+    if (selectedMode === "expedition") missionState.stats.runs++;
+    if (reached && selectedMode === "expedition") missionState.stats.tombs++;
     missionState.stats.deepest = Math.max(missionState.stats.deepest, totalDepth);
     saveMissionState();
     renderMissions();
-    $("endingTitle").textContent = reached ? "THE PHARAOH'S TOMB" : "THE DESCENT ENDS";
+    const endingTitle = reached
+      ? selectedMode === "expedition" ? "THE PHARAOH'S TOMB" : `${activeMode.title} COMPLETE`
+      : "THE DESCENT ENDS";
+    $("endingTitle").textContent = endingTitle;
     $("endingCopy").textContent = reached
-      ? `Your answers carried you ${totalDepth.toLocaleString()} m below the dunes. The Pharaoh's chamber is yours.`
-      : `You reached ${totalDepth.toLocaleString()} m with a rarity score of ${totalScore}. The tomb lies at ${depthGoal.toLocaleString()} m — rarer answers carry you farther.`;
+      ? `One of your answers was the rarest entry on its chart, carrying you all the way to ${totalDepth.toLocaleString()} m.`
+      : `Your best single answer carried you ${totalDepth.toLocaleString()} m. Reach ${activeMode.depthGoal.toLocaleString()} m with a question's rarest chart entry to find the Pharaoh.`;
     $("pharaoh").classList.toggle("awakened", reached);
     $("chamberStatus").textContent = reached ? "SIGNAL FOUND" : "OUT OF RANGE";
-    updateHud();
     showView("ending");
+    updateHud();
   }
 
   function startRun() {
+    clearQuestionTimer();
+    activeMode = gameModes[selectedMode];
+    activeRounds = roundsForMode(selectedMode);
     shell.classList.add("playing");
     shell.classList.remove("descending");
     $("levelToast").classList.remove("visible");
     roundIndex = 0;
     totalDepth = 0;
-    totalScore = 0;
+    bestNicheScore = 0;
+    screenDrop = 0;
+    sceneDepth = 0;
+    dustParticles = [];
     lastResult = null;
     updateHud();
     showQuestion();
@@ -415,7 +626,10 @@
 
   function drawScene(time = 0) {
     ctx.clearRect(0, 0, sceneWidth, sceneHeight);
-    sceneDepth += (Math.min(1, totalDepth / depthGoal) - sceneDepth) * .035;
+    const delta = lastFrameTime ? Math.min(40, time - lastFrameTime) : 16;
+    lastFrameTime = time;
+    const descent = Math.min(1, totalDepth / activeMode.depthGoal);
+    sceneDepth += (descent - sceneDepth) * (1 - Math.pow(.965, delta / 16));
     const deep = sceneDepth;
     for (const star of stars) {
       const twinkle = .7 + Math.sin(time * .0007 + star.phase) * .3;
@@ -440,7 +654,7 @@
     ctx.closePath();
     ctx.fill();
 
-    const strataOffset = (sceneDepth * depthGoal * .24) % 88;
+    const strataOffset = (sceneDepth * activeMode.depthGoal * .24) % 88;
     for (let i = -1; i < 10; i++) {
       const y = horizon + 16 + i * 88 - strataOffset;
       if (y < horizon || y > sceneHeight) continue;
@@ -453,7 +667,7 @@
     }
     ctx.globalAlpha = 1;
 
-    const currentLevel = levelForDepth(sceneDepth * depthGoal);
+    const currentLevel = levelForDepth(sceneDepth * activeMode.depthGoal);
     if (currentLevel === 0) {
       ctx.globalAlpha = .12 * (1 - deep);
       ctx.fillStyle = "#d1a262";
@@ -467,7 +681,7 @@
       ctx.fillRect(sceneWidth * .746, horizon - 72, sceneWidth * .009, 87);
       ctx.globalAlpha = 1;
     } else {
-      const worldDepth = sceneDepth * depthGoal;
+      const worldDepth = sceneDepth * activeMode.depthGoal;
       const wallWidth = sceneWidth * (.075 + deep * .12);
       const wallTop = horizon - 110;
       const wallShade = ctx.createLinearGradient(0, 0, wallWidth, 0);
@@ -573,23 +787,61 @@
       ctx.fillStyle = glow;
       ctx.fillRect(0, 0, sceneWidth, sceneHeight);
     }
+    dustParticles = dustParticles.filter(particle => particle.life > 0);
+    for (const particle of dustParticles) {
+      particle.x += particle.vx * delta / 16;
+      particle.y += particle.vy * delta / 16;
+      particle.life -= delta / 900;
+      ctx.globalAlpha = Math.max(0, particle.life) * .8;
+      ctx.fillStyle = particle.color;
+      ctx.beginPath();
+      ctx.arc(particle.x, particle.y, particle.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
     requestAnimationFrame(drawScene);
   }
 
+  document.querySelectorAll(".mode-card").forEach(card => {
+    card.addEventListener("click", () => chooseMode(card.dataset.mode));
+  });
   $("startButton").addEventListener("click", startRun);
   $("answerForm").addEventListener("submit", event => {
     event.preventDefault();
     submitAnswer($("answer").value);
   });
+  $("answer").addEventListener("input", () => {
+    $("answer").classList.remove("invalid");
+    clearAnswerFeedback();
+    updateHud();
+  });
+  $("confirmSuggestion").addEventListener("click", () => {
+    if (!pendingSuggestion) return;
+    $("answer").value = pendingSuggestion.answer;
+    submitAnswer(pendingSuggestion.answer);
+  });
+  $("rejectSuggestion").addEventListener("click", () => {
+    clearAnswerFeedback();
+    $("answer").value = "";
+    updateHud();
+    $("answer").focus();
+  });
   $("passButton").addEventListener("click", () => submitAnswer("", true));
   $("nextButton").addEventListener("click", showQuestion);
   $("restartButton").addEventListener("click", startRun);
+  $("viewMissions").addEventListener("click", () => {
+    $("missionToggle").setAttribute("aria-expanded", "true");
+    $("dailyMissions").classList.remove("hidden");
+  });
   $("missionToggle").addEventListener("click", () => {
     const open = $("missionToggle").getAttribute("aria-expanded") !== "true";
     $("missionToggle").setAttribute("aria-expanded", String(open));
     $("dailyMissions").classList.toggle("hidden", !open);
   });
-  window.addEventListener("resize", resizeScene);
+  window.addEventListener("resize", () => {
+    resizeScene();
+    updateHud();
+  });
   window.addEventListener("keydown", event => {
     if (event.key === "Escape" && $("missionToggle").getAttribute("aria-expanded") === "true") {
       $("missionToggle").setAttribute("aria-expanded", "false");
@@ -599,6 +851,7 @@
 
   missionState = readMissionState();
   refreshDailyMissions();
+  chooseMode(selectedMode);
   resizeScene();
   updateHud();
   requestAnimationFrame(drawScene);
